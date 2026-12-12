@@ -41,17 +41,25 @@ def knowledge_tool_schema():
         properties={
             "query": {
                 "type": "string",
-                "description": "Câu hỏi của người dùng, viết lại ngắn gọn, đủ từ khoá.",
+                "description": (
+                    "Từ khoá chủ đề của câu hỏi, viết ngắn gọn (ví dụ: 'hạn nộp', 'tên repo', "
+                    "'thang điểm'). KHÔNG thêm tên bài lab hay 'Day 26' vào truy vấn: các từ đó "
+                    "có ở mọi mục nên làm lệch kết quả tìm kiếm."
+                ),
             }
         },
         required=["query"],
     )
 
 
-def make_knowledge_handler(kb: KnowledgeBase, cfg: AgentConfig):
+def make_knowledge_handler(kb: KnowledgeBase, cfg: AgentConfig, on_result=None):
+    """``on_result(result)`` (tuỳ chọn) nhận kết quả mỗi lần gọi, để ghi vào transcript."""
+
     async def handler(params) -> None:
         query = str(params.arguments.get("query", ""))
         result = search_knowledge(kb, cfg, query)
+        if on_result is not None:
+            on_result(result)
         logger.info(
             "tool={} query={!r} found={} top_score={}",
             SEARCH_KNOWLEDGE,

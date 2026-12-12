@@ -91,3 +91,32 @@ def test_system_prompt_enforces_voice_and_grounding(base_env):
     assert "Mai" in prompt
     assert SEARCH_KNOWLEDGE in prompt
     assert "markdown" in prompt
+
+
+def test_stt_prompt_is_passed_to_openai_stt(base_env):
+    cfg = load_config({**base_env, "STT_PROMPT": "Hội thoại tiếng Việt về bài lab."})
+    assert build_stt(cfg)._settings.prompt == "Hội thoại tiếng Việt về bài lab."
+    assert build_stt(load_config(base_env))._settings.prompt is None  # mặc định: không dùng
+
+
+async def test_tool_handler_reports_result_to_callback(base_env):
+    from voice_agent.knowledge import KnowledgeBase
+
+    cfg = load_config(base_env)
+    kb = KnowledgeBase.from_file(cfg.knowledge_path)
+    seen = []
+
+    class Params:
+        arguments = {"query": "câu hỏi"}
+
+        @staticmethod
+        async def result_callback(result):
+            pass
+
+    await make_knowledge_handler(kb, cfg, seen.append)(Params())
+    assert seen and seen[0]["query"] == "câu hỏi" and seen[0]["found"] is True
+
+
+def test_tool_description_tells_llm_not_to_add_lab_name():
+    description = knowledge_tool_schema().properties["query"]["description"]
+    assert "Day 26" in description and "KHÔNG" in description

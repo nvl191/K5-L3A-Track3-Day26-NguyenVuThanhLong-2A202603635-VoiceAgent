@@ -30,7 +30,9 @@ from pipecat.turns.user_mute.always_user_mute_strategy import AlwaysUserMuteStra
 from pipecat.workers.runner import WorkerRunner
 
 from .config import AgentConfig, load_config
+from .echo_filter import build_echo_filter
 from .knowledge import KnowledgeBase
+from .latency import TurnLatencyObserver
 from .prompts import build_system_prompt
 from .services import build_llm, build_stt, build_tts, build_vad
 from .tools import SEARCH_KNOWLEDGE, knowledge_tool_schema, make_knowledge_handler
@@ -42,11 +44,24 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments, cfg: A
     transcript = TranscriptLogger(session_id)
     kb = KnowledgeBase.from_file(cfg.knowledge_path)
     logger.info("Session {} | KB {} mục | {}", session_id, len(kb), cfg.summary())
+    logger.info("Transcript phiên này: {}", transcript.path)
 
     stt = build_stt(cfg)
     llm = build_llm(cfg, build_system_prompt(cfg))
     tts = build_tts(cfg)
-    llm.register_function(SEARCH_KNOWLEDGE, make_knowledge_handler(kb, cfg))
+
+    def record_tool_call(result: dict) -> None:
+        top = result["results"][0] if result["results"] else None
+        transcript.write_event(
+            "tool_call",
+            query=result.get("query", ""),
+            found=result["found"],
+            top_score=top["score"] if top else None,
+            top_question=top["question"] if top else None,
+            hits=[h["question"] for h in result["results"]],
+        )
+
+    llm.register_function(SEARCH_KNOWLEDGE, make_knowledge_handler(kb, cfg, record_tool_call))
 
     context = LLMContext(tools=ToolsSchema(standard_tools=[knowledge_tool_schema()]))
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
@@ -58,10 +73,14 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments, cfg: A
         ),
     )
 
+    # STT có prompt có thể đọc lại prompt khi im lặng/nhiễu: bỏ transcription đó (echo_filter.py).
+    echo_filter = [build_echo_filter(cfg.stt_prompt)] if cfg.stt_prompt else []
+
     pipeline = Pipeline(
         [
             transport.input(),
             stt,
+            *echo_filter,
             user_aggregator,
             llm,
             tts,
@@ -70,10 +89,19 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments, cfg: A
         ]
     )
 
+    def record_event(event: str, fields: dict) -> None:
+        transcript.write_event(event, **fields)
+        if event == "latency":
+            logger.info("Latency lượt này: {} s ({})", fields["latency_secs"], fields)
+        else:
+            logger.info("Sự kiện: {}", event)
+
     worker = PipelineWorker(
         pipeline,
         # enable_metrics: log TTFB/processing time của STT, LLM, TTS -> dùng cho bảng latency.
         params=PipelineParams(enable_metrics=True, enable_usage_metrics=True),
+        # Ghi latency từng lượt + sự kiện ngắt lời vào transcript (xem: voice-agent latency).
+        observers=[TurnLatencyObserver(record_event)],
     )
     runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
     await runner.add_workers(worker)
