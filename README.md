@@ -12,6 +12,15 @@ Track 3A / 3B · Voice model & agent
 Tài liệu: [Checkpoints](CHECKPOINTS.md) · [Hướng dẫn nộp](SUBMISSION.md) ·
 [Tiêu chí chấm](RUBRIC.md) · [Quy định](RULES.md) · [Thông tin nhóm](TEAM.md)
 
+## Domain của bài làm này
+
+**Trợ lý nộp bài Lab Day 26**: hỏi đáp bằng giọng nói về hạn nộp, cách đặt tên repo, video demo,
+thang điểm, điểm trừ và quy định dùng AI của chính bài lab (26 mục trong
+[`knowledge/faq.md`](knowledge/faq.md), 16 câu đánh giá trong [`eval/questions.json`](eval/questions.json)).
+Hoàn thành: [`ARCHITECTURE.md`](ARCHITECTURE.md), [`docs/EVALUATION.md`](docs/EVALUATION.md),
+[`report/README.md`](report/README.md). Bài nâng cao **C** (đo latency tự động) có thêm lệnh
+`voice-agent latency`. Các bước tự đo, quay video và nộp bài: [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
+
 ## Mục tiêu
 
 Xây dựng một **voice agent hỏi đáp bằng tiếng Việt** chạy thời gian thực trên trình duyệt:
@@ -127,6 +136,7 @@ Lệnh offline hữu ích (không cần mic, không gọi API):
 ```bash
 voice-agent ask "độ trễ là gì"     # xem tool search_knowledge trả gì
 voice-agent eval                   # retrieval accuracy trên eval/questions.json
+voice-agent latency                # latency từng lượt, trung bình, p90 từ logs/transcript-*.jsonl
 ```
 
 ## 3. Tuỳ chỉnh bằng `.env`
@@ -154,7 +164,9 @@ src/voice_agent/
 ├── services.py    # factory STT / LLM / TTS / VAD theo provider
 ├── bot.py         # pipeline Pipecat + transcript
 ├── evaluation.py  # đánh giá retrieval offline
-└── cli.py         # voice-agent check | ask | eval | run | submission-check
+├── latency.py     # observer Pipecat đo latency từng lượt (bài nâng cao C)
+├── latency_report.py # thống kê latency từ transcript: trung bình, p50, p90
+└── cli.py         # voice-agent check | ask | eval | run | latency | submission-check
 knowledge/faq.md   # tài liệu — bạn thay bằng domain của mình
 eval/questions.json
 ARCHITECTURE.md    # bạn hoàn thiện
