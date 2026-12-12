@@ -1,8 +1,9 @@
-"""CLI: voice-agent {check, ask, eval, run, submission-check}."""
+"""CLI: voice-agent {check, ask, eval, run, latency, submission-check}."""
 
 from __future__ import annotations
 
 import argparse
+import glob
 import os
 import re
 import subprocess
@@ -11,7 +12,9 @@ import sys
 from .config import PROJECT_ROOT, ConfigError, load_config
 from .evaluation import accuracy, load_cases, run_eval
 from .knowledge import KnowledgeBase
+from .latency_report import format_stats, format_turns, format_voice_eval, summarize
 from .tools import search_knowledge
+from .transcript import LOG_DIR, read_transcript
 
 EVAL_PATH = PROJECT_ROOT / "eval" / "questions.json"
 
@@ -129,6 +132,29 @@ def cmd_run(args: argparse.Namespace) -> int:
     return subprocess.call(cmd, env=os.environ.copy())
 
 
+def cmd_latency(args: argparse.Namespace) -> int:
+    """Thống kê latency từ transcript: từng lượt, trung bình, p50, p90, số lần ngắt lời."""
+    paths = sorted({p for pattern in args.paths for p in glob.glob(pattern)})
+    if not paths:
+        # Mặc định chỉ lấy phiên mới nhất: gộp nhiều phiên sẽ trộn các cấu hình khác nhau.
+        logs = sorted(glob.glob(str(LOG_DIR / "transcript-*.jsonl")), key=os.path.getmtime)
+        paths = logs[-1:]
+    if not paths:
+        print("Chưa có transcript nào trong logs/. Chạy voice-agent run và nói chuyện trước.")
+        return 1
+    from pathlib import Path
+
+    rows = [row for path in paths for row in read_transcript(Path(path))]
+    summary = summarize(rows)
+    print(f"Đọc {len(paths)} file transcript: " + ", ".join(Path(p).name for p in paths) + "\n")
+    if args.eval:
+        print(format_voice_eval(load_cases(EVAL_PATH), summary))
+    else:
+        print(format_turns(summary, markdown=args.markdown))
+    print("\n" + format_stats(summary))
+    return 0 if summary.latencies else 1
+
+
 def has_video_link(text: str) -> bool:
     """Có link file Google Drive không (chỉ kiểm tra dạng link, không kiểm tra quyền xem)."""
     return DRIVE_FILE_LINK.search(text) is not None
@@ -218,6 +244,18 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--host", default="localhost")
     run.add_argument("--port", type=int, default=7860)
     run.set_defaults(func=cmd_run)
+
+    lat = sub.add_parser("latency", help="Thống kê latency từ logs/transcript-*.jsonl")
+    lat.add_argument(
+        "paths", nargs="*", help="File transcript (mặc định: phiên mới nhất trong logs/)"
+    )
+    lat.add_argument("--markdown", action="store_true", help="In bảng markdown để dán vào docs")
+    lat.add_argument(
+        "--eval",
+        action="store_true",
+        help="Ghép lượt thứ i với câu thứ i của eval/questions.json thành bảng EVALUATION mục 2",
+    )
+    lat.set_defaults(func=cmd_latency)
 
     sub.add_parser("submission-check", help="Checklist trước khi nộp bài").set_defaults(
         func=cmd_submission_check

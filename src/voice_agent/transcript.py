@@ -29,6 +29,14 @@ class TranscriptLogger:
             "text": text,
             **extra,
         }
+        self._append(record)
+
+    def write_event(self, event: str, **fields: object) -> None:
+        """Sự kiện không phải lời thoại (latency, barge-in...): có ``event``, không có ``role``."""
+        record = {"ts": round(time.time(), 3), "session": self.session_id, "event": event}
+        self._append({**record, **fields})
+
+    def _append(self, record: dict) -> None:
         with self.path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
 
